@@ -23,9 +23,8 @@ import io.cloudsoft.winrm4j.client.wsman.OptionSetType;
 import io.cloudsoft.winrm4j.client.wsman.OptionType;
 import io.cloudsoft.winrm4j.client.wsman.SelectorSetType;
 import io.cloudsoft.winrm4j.client.wsman.SelectorType;
-import io.cloudsoft.winrm4j.client.wsman.Signal;
 
-public class ShellCommand implements AutoCloseable {
+public class ShellCommand implements WinRmShell {
     private static final Logger LOG = LoggerFactory.getLogger(ShellCommand.class.getName());
 
     private static final String COMMAND_STATE_DONE = "http://schemas.microsoft.com/wbem/wsman/1/windows/shell/CommandState/Done";
@@ -45,6 +44,7 @@ public class ShellCommand implements AutoCloseable {
 
     private WinRm winrm;
     private SelectorSetType shellSelector;
+    private final String shellId;
 
     private String operationTimeout;
     /**
@@ -59,10 +59,16 @@ public class ShellCommand implements AutoCloseable {
     public ShellCommand(WinRm winrm, String shellId, String operationTimeout, Predicate<String> retryReceiveAfterOperationTimeout,
             Locale locale) {
         this.winrm = winrm;
+        this.shellId = WinRmClient.checkNotNull(shellId, "shellId");
         this.shellSelector = createShellSelector(shellId);
         this.operationTimeout = operationTimeout;
         this.retryReceiveAfterOperationTimeout = retryReceiveAfterOperationTimeout;
         this.locale = locale;
+    }
+
+    @Override
+    public String shellId() {
+        return shellId;
     }
 
     private SelectorSetType createShellSelector(String shellId) {
@@ -80,39 +86,46 @@ public class ShellCommand implements AutoCloseable {
     public int execute(String cmd, List<String> args, Boolean skipCommandShell, Writer out, Writer err) {
         WinRmClient.checkNotNull(cmd, "command");
 
-        final CommandLine cmdLine = new CommandLine();
-        cmdLine.setCommand(cmd);
-        if (args!=null) cmdLine.getArguments().addAll(args);
-
-        final OptionSetType optSetCmd = new OptionSetType();
-
-        OptionType optConsolemodeStdin = new OptionType();
-        optConsolemodeStdin.setName("WINRS_CONSOLEMODE_STDIN");
-        optConsolemodeStdin.setValue("TRUE");
-        optSetCmd.getOption().add(optConsolemodeStdin);
-
-        if (skipCommandShell!=null) {
-            OptionType optSkipCmdShell = new OptionType();
-            optSkipCmdShell.setName("WINRS_SKIP_CMD_SHELL");
-            optSkipCmdShell.setValue(skipCommandShell.toString().toUpperCase());
-            optSetCmd.getOption().add(optSkipCmdShell);
-        }
-
         numberOfReceiveCalls = 0;
 
-        CommandResponse cmdResponse = winrm.command(cmdLine, WinRmClient.RESOURCE_URI, WinRmClient.MAX_ENVELOPER_SIZE, operationTimeout, locale, shellSelector, optSetCmd);
-
-        String commandId = cmdResponse.getCommandId();
+        WinRmCommand command = start(new CommandSpec(cmd, args, skipCommandShell));
+        String commandId = command.commandId();
 
         try {
             return receiveCommand(commandId, out, err);
         } finally {
             try {
-                releaseCommand(commandId);
+                command.terminate();
             } catch (SOAPFaultException soapFault) {
                 assertFaultCode(soapFault, WSMAN_FAULT_CODE_SHELL_WAS_NOT_FOUND);
             }
         }
+    }
+
+    @Override
+    public WinRmCommand start(CommandSpec spec) {
+        CommandSpec commandSpec = WinRmClient.checkNotNull(spec, "spec");
+        final CommandLine cmdLine = new CommandLine();
+        cmdLine.setCommand(commandSpec.command());
+        cmdLine.getArguments().addAll(commandSpec.arguments());
+
+        final OptionSetType optionSet = new OptionSetType();
+        OptionType consoleModeStdin = new OptionType();
+        consoleModeStdin.setName("WINRS_CONSOLEMODE_STDIN");
+        consoleModeStdin.setValue("TRUE");
+        optionSet.getOption().add(consoleModeStdin);
+
+        if (commandSpec.skipCommandShell() != null) {
+            OptionType skipCommandShell = new OptionType();
+            skipCommandShell.setName("WINRS_SKIP_CMD_SHELL");
+            skipCommandShell.setValue(commandSpec.skipCommandShell().toString().toUpperCase());
+            optionSet.getOption().add(skipCommandShell);
+        }
+
+        CommandResponse response = winrm.command(cmdLine, WinRmClient.RESOURCE_URI, WinRmClient.MAX_ENVELOPER_SIZE,
+                operationTimeout, locale, shellSelector, optionSet);
+        return new PersistentCommand(winrm, shellSelector, response.getCommandId(), operationTimeout, locale,
+                () -> numberOfReceiveCalls++);
     }
 
     private int receiveCommand(String commandId, Writer out, Writer err) {
@@ -153,24 +166,26 @@ public class ShellCommand implements AutoCloseable {
     }
 
     private void assertFaultCode(SOAPFaultException soapFault, String code, Predicate<String> retry) {
+        if (hasWsManFaultCode(soapFault, code) && retry.test(code)) {
+            LOG.trace("winrm client {} received error 500 response with code {}, response {}", this, code, soapFault);
+            return;
+        }
+        throw soapFault;
+    }
+
+    static boolean hasWsManFaultCode(SOAPFaultException soapFault, String code) {
         try {
             NodeList faultDetails = soapFault.getFault().getDetail().getChildNodes();
             for (int i = 0; i < faultDetails.getLength(); i++) {
-                if (faultDetails.item(i).getLocalName().equals("WSManFault")) {
-                    if (faultDetails.item(i).getAttributes().getNamedItem("Code").getNodeValue().equals(code)
-                            && retry.test(code)) {
-                        LOG.trace("winrm client {} received error 500 response with code {}, response {}", this, code, soapFault);
-                        return;
-                    } else {
-                        throw soapFault;
-                    }
+                if ("WSManFault".equals(faultDetails.item(i).getLocalName())
+                        && code.equals(faultDetails.item(i).getAttributes().getNamedItem("Code").getNodeValue())) {
+                    return true;
                 }
             }
-            throw soapFault;
         } catch (NullPointerException e) {
             LOG.debug("Error reading Fault Code {}", soapFault.getFault());
-            throw soapFault;
         }
+        return false;
     }
 
     private void assertFaultCode(SOAPFaultException soapFault, String code) {
@@ -218,15 +233,6 @@ public class ShellCommand implements AutoCloseable {
             }
         }
     }
-
-    private void releaseCommand(String commandId) {
-        final Signal signal = new Signal();
-        signal.setCommandId(commandId);
-        signal.setCode("http://schemas.microsoft.com/wbem/wsman/1/windows/shell/signal/terminate");
-
-        winrm.signal(signal, WinRmClient.RESOURCE_URI, WinRmClient.MAX_ENVELOPER_SIZE, operationTimeout, locale, shellSelector);
-    }
-
 
     @Override
     public void close() {
