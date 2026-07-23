@@ -15,6 +15,7 @@ public record PowerShellRequest(
         boolean sensitive) {
 
     private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(2);
+    private static final Duration MAX_TIMEOUT = Duration.ofNanos(Long.MAX_VALUE);
 
     public PowerShellRequest {
         requestId = Objects.requireNonNull(requestId, "requestId");
@@ -24,6 +25,9 @@ public record PowerShellRequest(
         timeout = Objects.requireNonNull(timeout, "timeout");
         if (timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("timeout must be positive");
+        }
+        if (timeout.compareTo(MAX_TIMEOUT) > 0) {
+            throw new IllegalArgumentException("timeout exceeds the maximum bridge-supported duration");
         }
         capture = Objects.requireNonNull(capture, "capture");
     }
