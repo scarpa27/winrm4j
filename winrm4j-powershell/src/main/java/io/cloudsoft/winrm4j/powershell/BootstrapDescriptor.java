@@ -8,8 +8,8 @@ import io.cloudsoft.winrm4j.client.CommandSpec;
 /**
  * Location and host executable for a bridge script predeployed on the remote machine.
  *
- * <p>The bridge script is supplied by an administrator. This descriptor deliberately
- * does not transfer files over WinRM.</p>
+ * <p>The bridge script is supplied by an administrator. To stage the bundled script temporarily,
+ * explicitly select {@link TemporaryBootstrap} instead.</p>
  */
 public record BootstrapDescriptor(PowerShellExecutable executable, String remoteScriptPath) {
 

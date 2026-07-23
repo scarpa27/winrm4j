@@ -32,6 +32,7 @@ public final class PersistentPowerShellSession implements AutoCloseable {
     private final Object lock = new Object();
     private final WinRmShell shell;
     private final String sessionToken;
+    private final TemporaryBootstrapLease temporaryBootstrap;
     private final FrameCodec frameCodec = new FrameCodec();
     private final FrameParser frameParser;
     private final BridgeJsonCodec jsonCodec = new BridgeJsonCodec();
@@ -41,8 +42,13 @@ public final class PersistentPowerShellSession implements AutoCloseable {
     private String powerShellVersion;
 
     private PersistentPowerShellSession(WinRmShell shell, String sessionToken) {
+        this(shell, sessionToken, null);
+    }
+
+    private PersistentPowerShellSession(WinRmShell shell, String sessionToken, TemporaryBootstrapLease temporaryBootstrap) {
         this.shell = Objects.requireNonNull(shell, "shell");
         this.sessionToken = Objects.requireNonNull(sessionToken, "sessionToken");
+        this.temporaryBootstrap = temporaryBootstrap;
         this.frameParser = new FrameParser(sessionToken);
     }
 
@@ -54,14 +60,50 @@ public final class PersistentPowerShellSession implements AutoCloseable {
     }
 
     /**
+     * Explicitly uploads the bundled bridge to a temporary remote path, verifies it, and starts it.
+     */
+    public static PersistentPowerShellSession open(WinRmClient client, TemporaryBootstrap bootstrap) {
+        return open(Objects.requireNonNull(client, "client").createShell(), bootstrap);
+    }
+
+    /**
      * Starts a predeployed bridge script in a caller-supplied shell. The returned session owns that shell.
      */
     public static PersistentPowerShellSession open(WinRmShell shell, BootstrapDescriptor bootstrap) {
         return open(shell, bootstrap, newSessionToken());
     }
 
+    /**
+     * Explicitly uploads the bundled bridge through the supplied shell before starting the persistent command.
+     * The returned session owns the shell and removes the uploaded bridge during best-effort cleanup.
+     */
+    public static PersistentPowerShellSession open(WinRmShell shell, TemporaryBootstrap bootstrap) {
+        return open(shell, bootstrap, newSessionToken());
+    }
+
+    static PersistentPowerShellSession open(WinRmShell shell, TemporaryBootstrap bootstrap, String sessionToken) {
+        WinRmShell source = Objects.requireNonNull(shell, "shell");
+        try {
+            TemporaryBootstrapLease lease = TemporaryBootstrapUploader.upload(source,
+                    Objects.requireNonNull(bootstrap, "bootstrap"));
+            return open(source, lease.descriptor(), sessionToken, lease);
+        } catch (RuntimeException e) {
+            try {
+                source.close();
+            } catch (RuntimeException ignored) {
+                // The deployment command may already have caused the server to delete its shell.
+            }
+            throw e;
+        }
+    }
+
     static PersistentPowerShellSession open(WinRmShell shell, BootstrapDescriptor bootstrap, String sessionToken) {
-        PersistentPowerShellSession session = new PersistentPowerShellSession(shell, sessionToken);
+        return open(shell, bootstrap, sessionToken, null);
+    }
+
+    private static PersistentPowerShellSession open(WinRmShell shell, BootstrapDescriptor bootstrap, String sessionToken,
+            TemporaryBootstrapLease temporaryBootstrap) {
+        PersistentPowerShellSession session = new PersistentPowerShellSession(shell, sessionToken, temporaryBootstrap);
         session.bootstrap(Objects.requireNonNull(bootstrap, "bootstrap"));
         return session;
     }
@@ -219,6 +261,13 @@ public final class PersistentPowerShellSession implements AutoCloseable {
                 // Releasing the shell remains useful even if the command is already absent remotely.
             } finally {
                 command = null;
+            }
+        }
+        if (temporaryBootstrap != null) {
+            try {
+                temporaryBootstrap.cleanup(shell);
+            } catch (RuntimeException ignored) {
+                // Cleanup is best effort. A disconnected server can leave a stale random temporary bridge file.
             }
         }
         try {
