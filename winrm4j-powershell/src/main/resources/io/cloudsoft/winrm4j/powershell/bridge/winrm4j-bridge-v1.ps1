@@ -219,17 +219,35 @@ function Invoke-BridgeRequest {
     if ($null -eq $Request.capture) {
         throw 'Bridge request capture settings are required.'
     }
+    $timeoutMs = 0L
+    if (-not [Int64]::TryParse([string]$Request.timeoutMs, [ref]$timeoutMs) -or $timeoutMs -le 0) {
+        throw 'Bridge request timeoutMs must be a positive integer.'
+    }
 
     $pipeline = [System.Management.Automation.PowerShell]::Create()
     $pipeline.Runspace = $Runspace
     $started = [DateTime]::UtcNow
     $output = @()
     $failure = $null
+    $timedOut = $false
     try {
         # False is intentional: command scope must be the shared runspace so cd and variables persist.
         [void]$pipeline.AddScript('$global:LASTEXITCODE = $null', $false)
         [void]$pipeline.AddScript([string]$Request.script, $false)
-        $output = @($pipeline.Invoke())
+        $async = $pipeline.BeginInvoke()
+        while (-not $async.AsyncWaitHandle.WaitOne(25)) {
+            if (([DateTime]::UtcNow - $started).TotalMilliseconds -ge $timeoutMs) {
+                $timedOut = $true
+                try {
+                    $pipeline.Stop()
+                }
+                catch {
+                    # EndInvoke below reports the pipeline terminal state.
+                }
+                break
+            }
+        }
+        $output = @($pipeline.EndInvoke($async))
     }
     catch {
         $failure = $_
@@ -242,7 +260,10 @@ function Invoke-BridgeRequest {
     if ([string]::IsNullOrWhiteSpace($state)) {
         $state = if ($null -eq $failure) { 'Completed' } else { 'Failed' }
     }
-    $hadErrors = $pipeline.HadErrors -or $null -ne $failure
+    if ($timedOut) {
+        $state = 'Stopped'
+    }
+    $hadErrors = $pipeline.HadErrors -or $null -ne $failure -or $timedOut
     $lastExitCode = $Runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
     $nativeCommandInvoked = $null -ne $lastExitCode
     $nativeExitCode = if ($nativeCommandInvoked) { [int]$lastExitCode } else { $null }
@@ -267,7 +288,7 @@ function Invoke-BridgeRequest {
         nativeExitCode = $nativeExitCode
         nativeCommandInvoked = $nativeCommandInvoked
         durationMs = $durationMs
-        sessionHealth = 'ready'
+        sessionHealth = if ($timedOut) { 'broken' } else { 'ready' }
     }
     $pipeline.Dispose()
     return $result
