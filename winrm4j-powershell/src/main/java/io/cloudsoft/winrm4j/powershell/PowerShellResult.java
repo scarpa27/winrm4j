@@ -18,6 +18,7 @@ public record PowerShellResult(
         List<PowerShellRecord> verbose,
         List<PowerShellRecord> debug,
         List<PowerShellRecord> information,
+        List<PowerShellRecord> progress,
         Integer nativeExitCode,
         boolean nativeCommandInvoked,
         Duration duration,
@@ -32,6 +33,7 @@ public record PowerShellResult(
         verbose = copy(verbose, "verbose");
         debug = copy(debug, "debug");
         information = copy(information, "information");
+        progress = copy(progress, "progress");
         duration = Objects.requireNonNull(duration, "duration");
         if (duration.isNegative()) {
             throw new IllegalArgumentException("duration must not be negative");

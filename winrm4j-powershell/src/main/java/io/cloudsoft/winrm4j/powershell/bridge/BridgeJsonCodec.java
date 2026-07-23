@@ -89,6 +89,7 @@ public final class BridgeJsonCodec {
                 records(payload, "verbose"),
                 records(payload, "debug"),
                 records(payload, "information"),
+                records(payload, "progress"),
                 optionalInteger(payload, "nativeExitCode"),
                 optionalBoolean(payload, "nativeCommandInvoked", false),
                 Duration.ofMillis(requiredNonNegativeLong(payload, "durationMs")),

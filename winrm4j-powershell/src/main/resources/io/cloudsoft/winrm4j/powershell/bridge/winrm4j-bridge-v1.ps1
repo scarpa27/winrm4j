@@ -15,6 +15,9 @@ $script:Utf8 = New-Object System.Text.UTF8Encoding($false)
 $script:MaximumPayloadBytes = 8 * 1024 * 1024
 $script:MaximumHeaderBytes = 512
 $script:ProtocolVersion = 'PWSHBRIDGE/1'
+$script:CompletedResponseLimit = 128
+$script:CompletedResponses = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+$script:CompletedResponseOrder = New-Object 'System.Collections.Generic.Queue[string]'
 
 function Get-BridgeSha256Hex {
     param([Parameter(Mandatory = $true)][byte[]]$Bytes)
@@ -48,14 +51,41 @@ function Write-BridgeFrame {
     $script:BridgeOutput.Flush()
 }
 
-function Write-BridgeMessage {
+function ConvertTo-BridgeMessageJson {
     param(
         [Parameter(Mandatory = $true)][Guid]$RequestId,
         [Parameter(Mandatory = $true)][System.Collections.IDictionary]$Message
     )
 
     $Message['requestId'] = $RequestId.ToString()
-    Write-BridgeFrame $RequestId ($Message | ConvertTo-Json -Compress -Depth 8)
+    return ($Message | ConvertTo-Json -Compress -Depth 8)
+}
+
+function Write-BridgeMessage {
+    param(
+        [Parameter(Mandatory = $true)][Guid]$RequestId,
+        [Parameter(Mandatory = $true)][System.Collections.IDictionary]$Message
+    )
+
+    Write-BridgeFrame $RequestId (ConvertTo-BridgeMessageJson $RequestId $Message)
+}
+
+function Save-CompletedBridgeResponse {
+    param(
+        [Parameter(Mandatory = $true)][Guid]$RequestId,
+        [Parameter(Mandatory = $true)][string]$PayloadJson
+    )
+
+    $key = $RequestId.ToString()
+    if ($script:CompletedResponses.ContainsKey($key)) {
+        return
+    }
+    $script:CompletedResponses.Add($key, $PayloadJson)
+    $script:CompletedResponseOrder.Enqueue($key)
+    if ($script:CompletedResponseOrder.Count -gt $script:CompletedResponseLimit) {
+        $expiredKey = $script:CompletedResponseOrder.Dequeue()
+        [void]$script:CompletedResponses.Remove($expiredKey)
+    }
 }
 
 function Read-BridgeFrame {
@@ -197,6 +227,7 @@ function Invoke-BridgeRequest {
     $failure = $null
     try {
         # False is intentional: command scope must be the shared runspace so cd and variables persist.
+        [void]$pipeline.AddScript('$global:LASTEXITCODE = $null', $false)
         [void]$pipeline.AddScript([string]$Request.script, $false)
         $output = @($pipeline.Invoke())
     }
@@ -212,6 +243,9 @@ function Invoke-BridgeRequest {
         $state = if ($null -eq $failure) { 'Completed' } else { 'Failed' }
     }
     $hadErrors = $pipeline.HadErrors -or $null -ne $failure
+    $lastExitCode = $Runspace.SessionStateProxy.GetVariable('LASTEXITCODE')
+    $nativeCommandInvoked = $null -ne $lastExitCode
+    $nativeExitCode = if ($nativeCommandInvoked) { [int]$lastExitCode } else { $null }
     $errors = @(Convert-BridgeRecords $pipeline.Streams.Error (Get-CaptureOption $Request.capture 'errors'))
     if ($null -ne $failure -and (Get-CaptureOption $Request.capture 'errors') -and $errors.Count -eq 0) {
         $errors = @(Convert-BridgeRecord $failure)
@@ -229,8 +263,9 @@ function Invoke-BridgeRequest {
         verbose = @(Convert-BridgeRecords $pipeline.Streams.Verbose (Get-CaptureOption $Request.capture 'verbose'))
         debug = @(Convert-BridgeRecords $pipeline.Streams.Debug (Get-CaptureOption $Request.capture 'debug'))
         information = @(Convert-BridgeRecords $pipeline.Streams.Information (Get-CaptureOption $Request.capture 'information'))
-        nativeExitCode = $null
-        nativeCommandInvoked = $false
+        progress = @(Convert-BridgeRecords $pipeline.Streams.Progress (Get-CaptureOption $Request.capture 'progress'))
+        nativeExitCode = $nativeExitCode
+        nativeCommandInvoked = $nativeCommandInvoked
         durationMs = $durationMs
         sessionHealth = 'ready'
     }
@@ -253,18 +288,26 @@ try {
         if ($null -eq $frame) {
             break
         }
+        $requestKey = $frame.RequestId.ToString()
+        $cachedResponse = $null
+        if ($script:CompletedResponses.TryGetValue($requestKey, [ref]$cachedResponse)) {
+            Write-BridgeFrame $frame.RequestId $cachedResponse
+            continue
+        }
         try {
             $requestJson = $script:Utf8.GetString($frame.Payload)
             $request = $requestJson | ConvertFrom-Json
             $response = Invoke-BridgeRequest $request $runspace
-            Write-BridgeMessage $frame.RequestId $response
+            $responseJson = ConvertTo-BridgeMessageJson $frame.RequestId $response
         }
         catch {
-            Write-BridgeMessage $frame.RequestId ([ordered]@{
+            $responseJson = ConvertTo-BridgeMessageJson $frame.RequestId ([ordered]@{
                 type = 'protocol-error'
                 message = $_.Exception.Message
             })
         }
+        Save-CompletedBridgeResponse $frame.RequestId $responseJson
+        Write-BridgeFrame $frame.RequestId $responseJson
     }
 }
 finally {
