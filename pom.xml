@@ -81,6 +81,7 @@
     <module>client</module>
     <module>winrm4j-powershell</module>
     <module>winrm4j</module>
+    <module>winrm4j-standalone</module>
   </modules>
 
 
@@ -232,6 +233,10 @@
         <plugin>
           <artifactId>maven-assembly-plugin</artifactId>
           <version>3.5.0</version>
+        </plugin>
+        <plugin>
+          <artifactId>maven-shade-plugin</artifactId>
+          <version>3.6.0</version>
         </plugin>
         <plugin>
           <artifactId>maven-clean-plugin</artifactId>

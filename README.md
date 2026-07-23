@@ -23,6 +23,14 @@ Add the following to your `pom.xml`:
 </dependency>
 ```
 
+### Legacy JAXB 2 applications
+
+Applications that must retain a legacy JAXB 2 runtime can use the opt-in
+`winrm4j-standalone` artifact instead. It preserves the normal WinRM4J Java
+API while bundling the required Jakarta JAXB implementation. See
+[standalone compatibility](STANDALONE_COMPATIBILITY.md) for its dependency and
+usage rules.
+
 ### Java client usage
 
 To use winrm4j in Java code, you first create a `WinRmTool` object via the static `WinRmTool.Builder` class.
