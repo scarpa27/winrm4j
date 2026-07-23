@@ -109,4 +109,15 @@ public class BridgeJsonCodecTest {
                         "{\"type\":\"result\"".getBytes(UTF_8))))
                 .getMessage().contains("JSON offset"));
     }
+
+    @Test
+    public void treatsANonZeroNativeExitAsUnsuccessful() {
+        UUID requestId = UUID.randomUUID();
+        String json = ("{\"type\":\"result\",\"requestId\":\"%s\",\"pipelineState\":\"Completed\","
+                + "\"hadErrors\":false,\"nativeExitCode\":7,\"nativeCommandInvoked\":true,\"durationMs\":0}")
+                .formatted(requestId);
+
+        assertFalse(new BridgeJsonCodec().decodeResult(
+                new BridgeFrame(SESSION_TOKEN, requestId, json.getBytes(UTF_8))).isSuccessful());
+    }
 }

@@ -72,6 +72,26 @@ public class PersistentPowerShellSessionTest {
         assertTrue(shell.closed);
     }
 
+    @Test
+    public void marksTheSessionBrokenAfterTheBridgeStopsATimedOutPipeline() {
+        UUID requestId = UUID.randomUUID();
+        FakeCommand command = new FakeCommand(chunks(readyFrame(), 31));
+        command.receives.addAll(chunks(timedOutResultFrame(requestId), 41));
+        FakeShell shell = new FakeShell(command);
+        PersistentPowerShellSession session = PersistentPowerShellSession.open(shell,
+                BootstrapDescriptor.powerShell("C:\\bridge.ps1"), TOKEN);
+
+        PowerShellResult result = session.execute(new PowerShellRequest(requestId, "Start-Sleep -Seconds 10",
+                Duration.ofMillis(100), CaptureOptions.defaults(), false));
+
+        assertEquals(result.state(), PipelineState.STOPPED);
+        assertTrue(result.hadErrors());
+        assertEquals(result.sessionHealth(), SessionHealth.BROKEN);
+        assertEquals(session.state(), PowerShellSessionState.BROKEN);
+        assertTrue(command.closed);
+        assertTrue(shell.closed);
+    }
+
     private static BridgeFrame readyFrame() {
         String json = "{\"type\":\"ready\",\"requestId\":\"00000000-0000-0000-0000-000000000000\","
                 + "\"sessionToken\":\"" + TOKEN + "\",\"protocolVersion\":\"PWSHBRIDGE/1\","
@@ -83,6 +103,13 @@ public class PersistentPowerShellSessionTest {
         String json = ("{\"type\":\"result\",\"requestId\":\"%s\",\"pipelineState\":\"Completed\","
                 + "\"hadErrors\":false,\"output\":[{\"kind\":\"string\",\"typeNames\":[\"System.String\"],"
                 + "\"display\":\"C:\\\\temp\"}],\"durationMs\":1,\"sessionHealth\":\"READY\"}")
+                .formatted(requestId);
+        return new BridgeFrame(TOKEN, requestId, json.getBytes(UTF_8));
+    }
+
+    private static BridgeFrame timedOutResultFrame(UUID requestId) {
+        String json = ("{\"type\":\"result\",\"requestId\":\"%s\",\"pipelineState\":\"Stopped\","
+                + "\"hadErrors\":true,\"durationMs\":100,\"sessionHealth\":\"BROKEN\"}")
                 .formatted(requestId);
         return new BridgeFrame(TOKEN, requestId, json.getBytes(UTF_8));
     }

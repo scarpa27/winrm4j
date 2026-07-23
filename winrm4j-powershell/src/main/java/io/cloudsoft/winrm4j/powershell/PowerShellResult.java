@@ -42,7 +42,8 @@ public record PowerShellResult(
     }
 
     public boolean isSuccessful() {
-        return state == PipelineState.COMPLETED && !hadErrors;
+        return state == PipelineState.COMPLETED && !hadErrors
+                && (!nativeCommandInvoked || Integer.valueOf(0).equals(nativeExitCode));
     }
 
     private static <T> List<T> copy(List<T> value, String name) {
