@@ -24,8 +24,9 @@ class RetryingProxyHandler implements InvocationHandler {
 
     @Override
     public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-        // Don't retry the "command" - could lead to unexpected side effects of having the script run multiple times.
-        if (method.getName().equals("command")) {
+        // Never retry operations that can start or feed a remote process: an ambiguous
+        // transport failure could otherwise execute application input twice.
+        if (method.getName().equals("command") || method.getName().equals("send")) {
             return method.invoke(winrm, args);
         } else {
             return invokeWithRetry(method, args);

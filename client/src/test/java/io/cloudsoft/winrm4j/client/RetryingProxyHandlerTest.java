@@ -30,6 +30,8 @@ import io.cloudsoft.winrm4j.client.retry.SimpleCounterRetryPolicy;
 import io.cloudsoft.winrm4j.client.shell.CommandLine;
 import io.cloudsoft.winrm4j.client.shell.Receive;
 import io.cloudsoft.winrm4j.client.shell.ReceiveResponse;
+import io.cloudsoft.winrm4j.client.shell.Send;
+import io.cloudsoft.winrm4j.client.shell.SendResponse;
 import io.cloudsoft.winrm4j.client.shell.Shell;
 import io.cloudsoft.winrm4j.client.transfer.ResourceCreated;
 import io.cloudsoft.winrm4j.client.wsman.CommandResponse;
@@ -116,6 +118,25 @@ public class RetryingProxyHandlerTest {
 	}
 
 	@Test
+	public void testDoesNotRetrySendAfterTransportFailure() throws Exception {
+		handler.set((v) -> {
+			throw new WebServiceException("simulated send failure", new IOException("simulated send failure"));
+		});
+
+		try {
+			winrm.send(new Send(), "myResourceUri", 0, "myOperationTimeout", (Locale) null,
+					(SelectorSetType) null, (OptionSetType) null);
+			fail("Should have propagated exception");
+		} catch (Exception e) {
+			WebServiceException cause = findCause(e, WebServiceException.class);
+			assertEquals(cause.getMessage(), "simulated send failure");
+		}
+
+		assertEquals(recordingWinrm.calls.size(), 1);
+		assertEquals(recordingWinrm.calls.get(0).method, "send");
+	}
+
+	@Test
 	public void testDoesNotRetryOnOtherExceptions() throws Exception {
         handler.set((v) -> {
     		throw new NullPointerException("simulated failure");
@@ -175,6 +196,13 @@ public class RetryingProxyHandlerTest {
 			RecordedCall call = new RecordedCall("receive", Arrays.asList(receive, resourceURI, maxEnvelopeSize, operationTimeout, locale, selectorSet));
 			calls.add(call);
 			return (ReceiveResponse) handler.apply(call);
+		}
+
+		@Override
+		public SendResponse send(Send send, String resourceURI, int maxEnvelopeSize, String operationTimeout, Locale locale, SelectorSetType selectorSet, OptionSetType optionSet) {
+			RecordedCall call = new RecordedCall("send", Arrays.asList(send, resourceURI, maxEnvelopeSize, operationTimeout, locale, selectorSet, optionSet));
+			calls.add(call);
+			return (SendResponse) handler.apply(call);
 		}
 
 		@Override
