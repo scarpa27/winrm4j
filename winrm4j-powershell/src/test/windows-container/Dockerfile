@@ -18,4 +18,7 @@ RUN $password = ConvertTo-SecureString 'WinRm4j!Test123' -AsPlainText -Force; `
 
 EXPOSE 5985
 
+HEALTHCHECK --interval=5s --timeout=10s --start-period=30s --retries=12 `
+    CMD powershell.exe -NoLogo -NoProfile -NonInteractive -Command "Test-WSMan -ComputerName localhost -ErrorAction Stop | Out-Null"
+
 ENTRYPOINT ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\winrm4j\\Start-WinRm.ps1"]

@@ -26,6 +26,16 @@ From the repository root, use PowerShell:
 ```powershell
 docker build --isolation=hyperv -t winrm4j-live -f winrm4j-powershell/src/test/windows-container/Dockerfile winrm4j-powershell
 docker run --rm -d --name winrm4j-live -p 127.0.0.1::5985 winrm4j-live
+$healthDeadline = (Get-Date).AddMinutes(2)
+do {
+  $health = docker inspect --format '{{.State.Health.Status}}' winrm4j-live
+  if ($health -eq 'healthy') { break }
+  if ($health -eq 'unhealthy' -or (Get-Date) -ge $healthDeadline) {
+    docker logs winrm4j-live
+    throw "WinRM container did not become healthy (state: $health)"
+  }
+  Start-Sleep -Seconds 2
+} while ($true)
 $port = (docker port winrm4j-live 5985/tcp).Split(':')[-1]
 
 $taskJdk21 = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.11.10-hotspot'

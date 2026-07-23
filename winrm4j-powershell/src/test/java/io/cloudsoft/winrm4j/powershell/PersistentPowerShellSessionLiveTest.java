@@ -4,6 +4,7 @@ import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 
 import org.apache.http.client.config.AuthSchemes;
@@ -69,6 +70,19 @@ public class PersistentPowerShellSessionLiveTest {
             PowerShellResult unicodeResult = session.execute(PowerShellRequest.script("'" + unicode + "'"));
             assertTrue(unicodeResult.isSuccessful());
             assertEquals(onlyDisplay(unicodeResult), unicode);
+        }
+    }
+
+    @Test(groups = "Live", dataProvider = "powerShellExecutables", timeOut = 120_000)
+    public void quarantinesSessionAfterRequestDeadline(PowerShellExecutable executable) {
+        try (WinRmClient client = createClient();
+                PersistentPowerShellSession session = PersistentPowerShellSession.open(client, bootstrap(executable))) {
+            PowerShellResult timedOut = session.execute(
+                    PowerShellRequest.script("Start-Sleep -Seconds 5").withTimeout(Duration.ofMillis(100)));
+
+            assertEquals(timedOut.state(), PipelineState.STOPPED);
+            assertEquals(timedOut.sessionHealth(), SessionHealth.BROKEN);
+            assertEquals(session.state(), PowerShellSessionState.BROKEN);
         }
     }
 
