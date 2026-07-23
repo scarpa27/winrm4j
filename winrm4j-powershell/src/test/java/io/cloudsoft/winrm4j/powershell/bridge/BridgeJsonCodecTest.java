@@ -73,6 +73,7 @@ public class BridgeJsonCodecTest {
                 + "\"display\":\"error but expected\"}],\"errors\":[{\"message\":\"non-terminating error\","
                 + "\"category\":\"InvalidOperation\",\"fullyQualifiedErrorId\":\"Example\",\"raw\":\"details\"}],"
                 + "\"warnings\":[{\"message\":\"warning\"}],\"verbose\":[],\"debug\":[],\"information\":[],"
+                + "\"progress\":[{\"message\":\"50 percent\"}],"
                 + "\"nativeExitCode\":-7,\"nativeCommandInvoked\":true,\"durationMs\":31,\"sessionHealth\":\"READY\"}")
                 .formatted(requestId);
 
@@ -85,6 +86,7 @@ public class BridgeJsonCodecTest {
         assertFalse(result.isSuccessful());
         assertEquals(result.output().get(0).display(), "error but expected");
         assertEquals(result.errors().get(0).fullyQualifiedErrorId(), "Example");
+        assertEquals(result.progress().get(0).message(), "50 percent");
         assertEquals(result.nativeExitCode(), Integer.valueOf(-7));
         assertTrue(result.nativeCommandInvoked());
         assertEquals(result.duration(), Duration.ofMillis(31));

@@ -86,20 +86,27 @@ function Test-BridgeHost {
     if ($process.ExitCode -ne 0) {
         throw "$HostPath exited with $($process.ExitCode): $standardError"
     }
-    if ($text -notmatch '"type":"ready"' -or $text -notmatch 'present' -or
-            ([regex]::Matches($text, '"type":"result"')).Count -ne 2) {
-        throw "$HostPath did not return two successful persistent-session results: $text"
+    if ($text -notmatch '"type":"ready"' -or $text -notmatch 'present\|1' -or
+            $text -notmatch '"nativeExitCode":7,"nativeCommandInvoked":true' -or
+            ([regex]::Matches($text, '"type":"result"')).Count -ne 4) {
+        throw "$HostPath did not return persistent-session, duplicate-request, and native-command results: $text"
     }
     Write-Output "$($HostPath): persistent bridge state verified"
 }
 
 $firstId = [Guid]::NewGuid()
-$secondId = [Guid]::NewGuid()
-[byte[]]$firstFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; 'first'")
-[byte[]]$secondFrame = New-TestFrame $secondId (New-ExecuteRequest $secondId '"{0}|{1}" -f $PWD.Path, $env:WINRM4J_PERSISTENCE_TEST')
-[byte[]]$wireInput = New-Object byte[] ($firstFrame.Length + $secondFrame.Length)
-[System.Array]::Copy($firstFrame, 0, $wireInput, 0, $firstFrame.Length)
-[System.Array]::Copy($secondFrame, 0, $wireInput, $firstFrame.Length, $secondFrame.Length)
+$stateId = [Guid]::NewGuid()
+$nativeId = [Guid]::NewGuid()
+[byte[]]$firstFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; ++`$global:WINRM4J_DUPLICATE_TEST")
+[byte[]]$duplicateFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; ++`$global:WINRM4J_DUPLICATE_TEST")
+[byte[]]$stateFrame = New-TestFrame $stateId (New-ExecuteRequest $stateId '"{0}|{1}|{2}" -f $PWD.Path, $env:WINRM4J_PERSISTENCE_TEST, $global:WINRM4J_DUPLICATE_TEST')
+[byte[]]$nativeFrame = New-TestFrame $nativeId (New-ExecuteRequest $nativeId 'cmd.exe /c exit 7')
+[byte[]]$wireInput = New-Object byte[] ($firstFrame.Length + $duplicateFrame.Length + $stateFrame.Length + $nativeFrame.Length)
+$offset = 0
+foreach ($frame in @($firstFrame, $duplicateFrame, $stateFrame, $nativeFrame)) {
+    [System.Array]::Copy($frame, 0, $wireInput, $offset, $frame.Length)
+    $offset += $frame.Length
+}
 
 foreach ($hostPath in $TargetHost) {
     Test-BridgeHost $hostPath $wireInput
