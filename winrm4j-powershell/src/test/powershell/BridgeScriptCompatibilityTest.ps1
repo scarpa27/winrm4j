@@ -96,11 +96,12 @@ function Test-BridgeHost {
     if ($process.ExitCode -ne 0) {
         throw "$HostPath exited with $($process.ExitCode): $standardError"
     }
-    if ($text -notmatch '"type":"ready"' -or $text -notmatch 'present\|1' -or
+    if ($text -notmatch '"type":"ready"' -or $text -notmatch 'present\|1\|function\|' -or
+            $text -notmatch 'after-exit' -or
             $text -notmatch '"nativeExitCode":7,"nativeCommandInvoked":true' -or
             $text -notmatch '"pipelineState":"Stopped"' -or $text -notmatch '"sessionHealth":"broken"' -or
-            $text -notmatch '"type":"closed"' -or ([regex]::Matches($text, '"type":"result"')).Count -ne 5) {
-        throw "$HostPath did not return persistent-session, duplicate-request, native-command, timeout, and close results: $text"
+            $text -notmatch '"type":"closed"' -or ([regex]::Matches($text, '"type":"result"')).Count -ne 7) {
+        throw "$HostPath did not return state persistence, duplicate-request, exit recovery, native-command, timeout, and close results: $text"
     }
     Write-Output "$($HostPath): persistent bridge state verified"
 }
@@ -108,17 +109,21 @@ function Test-BridgeHost {
 $firstId = [Guid]::NewGuid()
 $stateId = [Guid]::NewGuid()
 $nativeId = [Guid]::NewGuid()
+$exitId = [Guid]::NewGuid()
+$recoveryId = [Guid]::NewGuid()
 $timeoutId = [Guid]::NewGuid()
 $closeId = [Guid]::NewGuid()
-[byte[]]$firstFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; ++`$global:WINRM4J_DUPLICATE_TEST")
-[byte[]]$duplicateFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; ++`$global:WINRM4J_DUPLICATE_TEST")
-[byte[]]$stateFrame = New-TestFrame $stateId (New-ExecuteRequest $stateId '"{0}|{1}|{2}" -f $PWD.Path, $env:WINRM4J_PERSISTENCE_TEST, $global:WINRM4J_DUPLICATE_TEST')
+[byte[]]$firstFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; function global:Get-Winrm4jBridgeValue { 'function' }; Set-Alias -Scope Global -Name winrm4jBridgeAlias -Value Get-Winrm4jBridgeValue; New-PSDrive -Name W4J -PSProvider FileSystem -Root `$env:TEMP | Out-Null; ++`$global:WINRM4J_DUPLICATE_TEST")
+[byte[]]$duplicateFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; function global:Get-Winrm4jBridgeValue { 'function' }; Set-Alias -Scope Global -Name winrm4jBridgeAlias -Value Get-Winrm4jBridgeValue; New-PSDrive -Name W4J -PSProvider FileSystem -Root `$env:TEMP | Out-Null; ++`$global:WINRM4J_DUPLICATE_TEST")
+[byte[]]$stateFrame = New-TestFrame $stateId (New-ExecuteRequest $stateId '"{0}|{1}|{2}|{3}|{4}" -f $PWD.Path, $env:WINRM4J_PERSISTENCE_TEST, $global:WINRM4J_DUPLICATE_TEST, (& winrm4jBridgeAlias), (Get-PSDrive -Name W4J).Root')
 [byte[]]$nativeFrame = New-TestFrame $nativeId (New-ExecuteRequest $nativeId 'cmd.exe /c exit 7')
+[byte[]]$exitFrame = New-TestFrame $exitId (New-ExecuteRequest $exitId 'exit 23')
+[byte[]]$recoveryFrame = New-TestFrame $recoveryId (New-ExecuteRequest $recoveryId "'after-exit'")
 [byte[]]$timeoutFrame = New-TestFrame $timeoutId (New-ExecuteRequest $timeoutId 'Start-Sleep -Seconds 2' 100)
 [byte[]]$closeFrame = New-TestFrame $closeId (New-CloseRequest $closeId)
-[byte[]]$wireInput = New-Object byte[] ($firstFrame.Length + $duplicateFrame.Length + $stateFrame.Length + $nativeFrame.Length + $timeoutFrame.Length + $closeFrame.Length)
+[byte[]]$wireInput = New-Object byte[] ($firstFrame.Length + $duplicateFrame.Length + $stateFrame.Length + $nativeFrame.Length + $exitFrame.Length + $recoveryFrame.Length + $timeoutFrame.Length + $closeFrame.Length)
 $offset = 0
-foreach ($frame in @($firstFrame, $duplicateFrame, $stateFrame, $nativeFrame, $timeoutFrame, $closeFrame)) {
+foreach ($frame in @($firstFrame, $duplicateFrame, $stateFrame, $nativeFrame, $exitFrame, $recoveryFrame, $timeoutFrame, $closeFrame)) {
     [System.Array]::Copy($frame, 0, $wireInput, $offset, $frame.Length)
     $offset += $frame.Length
 }
