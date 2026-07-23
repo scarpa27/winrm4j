@@ -62,6 +62,32 @@ public final class BridgeJsonCodec {
         return new BridgeFrame(sessionToken, source.requestId(), Json.write(payload).getBytes(UTF_8));
     }
 
+    /**
+     * Creates the final control message for a normally closing bridge session.
+     */
+    public BridgeFrame encodeClose(String sessionToken, UUID requestId) {
+        UUID source = Objects.requireNonNull(requestId, "requestId");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "close");
+        payload.put("requestId", source.toString());
+        return new BridgeFrame(sessionToken, source, Json.write(payload).getBytes(UTF_8));
+    }
+
+    /**
+     * Validates the acknowledgement for a final bridge close request.
+     */
+    public void decodeClosed(BridgeFrame frame) {
+        BridgeFrame source = Objects.requireNonNull(frame, "frame");
+        Map<String, Object> payload = object(Json.parse(new String(source.payload(), UTF_8)), "payload");
+        if (!"closed".equals(requiredString(payload, "type"))) {
+            throw new PowerShellProtocolException("unexpected bridge close response type");
+        }
+        UUID requestId = uuid(requiredString(payload, "requestId"));
+        if (!source.requestId().equals(requestId)) {
+            throw new PowerShellProtocolException("bridge payload request ID does not match frame header");
+        }
+    }
+
     public PowerShellResult decodeResult(BridgeFrame frame) {
         BridgeFrame source = Objects.requireNonNull(frame, "frame");
         Map<String, Object> payload = object(Json.parse(new String(source.payload(), UTF_8)), "payload");

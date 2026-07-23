@@ -57,6 +57,15 @@ function New-ExecuteRequest {
     } | ConvertTo-Json -Compress -Depth 8)
 }
 
+function New-CloseRequest {
+    param([Parameter(Mandatory = $true)][Guid]$RequestId)
+
+    return ([ordered]@{
+        type = 'close'
+        requestId = $RequestId.ToString()
+    } | ConvertTo-Json -Compress -Depth 8)
+}
+
 function Test-BridgeHost {
     param(
         [Parameter(Mandatory = $true)][string]$HostPath,
@@ -90,8 +99,8 @@ function Test-BridgeHost {
     if ($text -notmatch '"type":"ready"' -or $text -notmatch 'present\|1' -or
             $text -notmatch '"nativeExitCode":7,"nativeCommandInvoked":true' -or
             $text -notmatch '"pipelineState":"Stopped"' -or $text -notmatch '"sessionHealth":"broken"' -or
-            ([regex]::Matches($text, '"type":"result"')).Count -ne 5) {
-        throw "$HostPath did not return persistent-session, duplicate-request, native-command, and timeout results: $text"
+            $text -notmatch '"type":"closed"' -or ([regex]::Matches($text, '"type":"result"')).Count -ne 5) {
+        throw "$HostPath did not return persistent-session, duplicate-request, native-command, timeout, and close results: $text"
     }
     Write-Output "$($HostPath): persistent bridge state verified"
 }
@@ -100,14 +109,16 @@ $firstId = [Guid]::NewGuid()
 $stateId = [Guid]::NewGuid()
 $nativeId = [Guid]::NewGuid()
 $timeoutId = [Guid]::NewGuid()
+$closeId = [Guid]::NewGuid()
 [byte[]]$firstFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; ++`$global:WINRM4J_DUPLICATE_TEST")
 [byte[]]$duplicateFrame = New-TestFrame $firstId (New-ExecuteRequest $firstId "Set-Location `$env:TEMP; `$env:WINRM4J_PERSISTENCE_TEST = 'present'; `$global:WINRM4J_DUPLICATE_TEST = 0; ++`$global:WINRM4J_DUPLICATE_TEST")
 [byte[]]$stateFrame = New-TestFrame $stateId (New-ExecuteRequest $stateId '"{0}|{1}|{2}" -f $PWD.Path, $env:WINRM4J_PERSISTENCE_TEST, $global:WINRM4J_DUPLICATE_TEST')
 [byte[]]$nativeFrame = New-TestFrame $nativeId (New-ExecuteRequest $nativeId 'cmd.exe /c exit 7')
 [byte[]]$timeoutFrame = New-TestFrame $timeoutId (New-ExecuteRequest $timeoutId 'Start-Sleep -Seconds 2' 100)
-[byte[]]$wireInput = New-Object byte[] ($firstFrame.Length + $duplicateFrame.Length + $stateFrame.Length + $nativeFrame.Length + $timeoutFrame.Length)
+[byte[]]$closeFrame = New-TestFrame $closeId (New-CloseRequest $closeId)
+[byte[]]$wireInput = New-Object byte[] ($firstFrame.Length + $duplicateFrame.Length + $stateFrame.Length + $nativeFrame.Length + $timeoutFrame.Length + $closeFrame.Length)
 $offset = 0
-foreach ($frame in @($firstFrame, $duplicateFrame, $stateFrame, $nativeFrame, $timeoutFrame)) {
+foreach ($frame in @($firstFrame, $duplicateFrame, $stateFrame, $nativeFrame, $timeoutFrame, $closeFrame)) {
     [System.Array]::Copy($frame, 0, $wireInput, $offset, $frame.Length)
     $offset += $frame.Length
 }

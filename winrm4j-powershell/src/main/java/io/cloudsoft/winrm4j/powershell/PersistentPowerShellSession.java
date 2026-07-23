@@ -26,6 +26,7 @@ import io.cloudsoft.winrm4j.powershell.bridge.FrameParser;
 public final class PersistentPowerShellSession implements AutoCloseable {
 
     private static final Duration BOOTSTRAP_TIMEOUT = Duration.ofMinutes(1);
+    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(10);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final Object lock = new Object();
@@ -121,6 +122,13 @@ public final class PersistentPowerShellSession implements AutoCloseable {
             }
             state = PowerShellSessionState.CLOSING;
             if (command != null) {
+                try {
+                    UUID closeRequestId = UUID.randomUUID();
+                    command.send(frameCodec.encode(jsonCodec.encodeClose(sessionToken, closeRequestId)), false);
+                    jsonCodec.decodeClosed(awaitFrame(closeRequestId, CLOSE_TIMEOUT));
+                } catch (RuntimeException ignored) {
+                    // The bridge may have already failed; end stdin and release WS-Man resources below.
+                }
                 try {
                     command.send(new byte[0], true);
                 } catch (RuntimeException ignored) {
