@@ -12,7 +12,7 @@
 
   <artifactId>winrm4j-standalone</artifactId>
   <name>WinRM4J standalone legacy JAXB-compatible distribution</name>
-  <description>WinRM4J with a private Jakarta JAXB implementation for legacy JAXB 2 applications.</description>
+  <description>WinRM4J with private CXF and Jakarta JAXB implementations for legacy JAXB 2 applications.</description>
 
   <dependencies>
     <dependency>
@@ -70,6 +70,13 @@
               <createDependencyReducedPom>false</createDependencyReducedPom>
               <filters>
                 <filter>
+                  <artifact>org.apache.cxf:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/cxf/bus-extensions.txt</exclude>
+                    <exclude>META-INF/cxf/org.apache.cxf.bus.factory</exclude>
+                  </excludes>
+                </filter>
+                <filter>
                   <artifact>*:*</artifact>
                   <excludes>
                     <exclude>META-INF/*.SF</exclude>
@@ -79,6 +86,10 @@
                 </filter>
               </filters>
               <relocations>
+                <relocation>
+                  <pattern>org.apache.cxf</pattern>
+                  <shadedPattern>io.cloudsoft.winrm4j.internal.cxf</shadedPattern>
+                </relocation>
                 <relocation>
                   <pattern>jakarta</pattern>
                   <shadedPattern>io.cloudsoft.winrm4j.internal.jakarta</shadedPattern>
@@ -106,9 +117,6 @@
               </relocations>
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer" />
-                <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
-                  <resource>META-INF/cxf/bus-extensions.txt</resource>
-                </transformer>
               </transformers>
             </configuration>
           </execution>
@@ -145,6 +153,11 @@
                   <groupId>org.glassfish.jaxb</groupId>
                   <artifactId>jaxb-core</artifactId>
                   <version>4.0.7</version>
+                </artifactItem>
+                <artifactItem>
+                  <groupId>org.apache.cxf</groupId>
+                  <artifactId>cxf-core</artifactId>
+                  <version>3.5.5</version>
                 </artifactItem>
               </artifactItems>
             </configuration>

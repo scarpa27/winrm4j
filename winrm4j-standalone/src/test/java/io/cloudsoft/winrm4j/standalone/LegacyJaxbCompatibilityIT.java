@@ -42,11 +42,15 @@ public class LegacyJaxbCompatibilityIT {
         try (URLClassLoader loader = new URLClassLoader(classPath.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
             assertNotNull(Class.forName("com.sun.xml.bind.v2.runtime.IllegalAnnotationsException", false, loader),
                     "legacy JAXB 2 runtime must be present");
+            assertNotNull(Class.forName("org.apache.cxf.Bus", false, loader),
+                    "legacy CXF 3 must be present");
 
             ClassLoader originalContextLoader = Thread.currentThread().getContextClassLoader();
             try {
                 Thread.currentThread().setContextClassLoader(loader);
                 Object client = createWinRmClient(loader);
+                assertNotNull(Class.forName("io.cloudsoft.winrm4j.internal.cxf.Bus", true, loader),
+                        "standalone client must use its relocated CXF implementation");
                 Class<?> jaxbContext = Class.forName("io.cloudsoft.winrm4j.internal.jakarta.xml.bind.JAXBContext", true, loader);
                 Class<?>[] factories = {
                         Class.forName("io.cloudsoft.winrm4j.client.wsman.ObjectFactory", true, loader),

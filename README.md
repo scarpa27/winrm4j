@@ -25,9 +25,9 @@ Add the following to your `pom.xml`:
 
 ### Legacy JAXB 2 applications
 
-Applications that must retain a legacy JAXB 2 runtime can use the opt-in
-`winrm4j-standalone` artifact instead. It preserves the normal WinRM4J Java
-API while bundling the required Jakarta JAXB implementation. See
+Applications that must retain a legacy JAXB 2 runtime or CXF 3 can use the
+opt-in `winrm4j-standalone` artifact instead. It preserves the normal WinRM4J
+Java API while bundling private CXF and Jakarta JAXB implementations. See
 [standalone compatibility](STANDALONE_COMPATIBILITY.md) for its dependency and
 usage rules.
 
