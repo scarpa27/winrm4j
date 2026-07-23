@@ -33,5 +33,6 @@ JDK, preserves any Maven failure, and stops the container in `finally`.
   )
 ```
 
-The `Live` test runs state-persistence, error recovery, request-deadline quarantine, native-exit, and
-Unicode assertions once through `powershell.exe` and once through `pwsh.exe`.
+The `Live` test runs predeployed and temporary-upload bridge sessions through both `powershell.exe` and
+`pwsh.exe`, including state-persistence, error recovery, request-deadline quarantine, native-exit, and Unicode
+assertions. The temporary-upload lane verifies the real WS-Man stdin staging path and its normal cleanup sequence.

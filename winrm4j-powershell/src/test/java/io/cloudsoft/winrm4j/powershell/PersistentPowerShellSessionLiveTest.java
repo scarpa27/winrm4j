@@ -24,6 +24,11 @@ public class PersistentPowerShellSessionLiveTest {
         return new Object[][] {{PowerShellExecutable.WINDOWS_POWERSHELL}, {PowerShellExecutable.POWERSHELL}};
     }
 
+    @DataProvider
+    public Object[][] temporaryBootstrapExecutables() {
+        return powerShellExecutables();
+    }
+
     @Test(groups = "Live", dataProvider = "powerShellExecutables", timeOut = 120_000)
     public void preservesStateAndSurvivesANonTerminatingError(PowerShellExecutable executable) {
         try (WinRmClient client = createClient();
@@ -83,6 +88,20 @@ public class PersistentPowerShellSessionLiveTest {
             assertEquals(timedOut.state(), PipelineState.STOPPED);
             assertEquals(timedOut.sessionHealth(), SessionHealth.BROKEN);
             assertEquals(session.state(), PowerShellSessionState.BROKEN);
+        }
+    }
+
+    @Test(groups = "Live", dataProvider = "temporaryBootstrapExecutables", timeOut = 120_000)
+    public void stagesTheBundledBridgeThroughWinRmStdin(PowerShellExecutable executable) {
+        try (WinRmClient client = createClient();
+                PersistentPowerShellSession session = PersistentPowerShellSession.open(client,
+                        new TemporaryBootstrap(executable))) {
+            PowerShellResult first = session.execute(PowerShellRequest.script("$env:WINRM4J_TEMPORARY_BRIDGE = 'ready'"));
+            PowerShellResult second = session.execute(PowerShellRequest.script("$env:WINRM4J_TEMPORARY_BRIDGE"));
+
+            assertTrue(first.isSuccessful());
+            assertTrue(second.isSuccessful());
+            assertEquals(onlyDisplay(second), "ready");
         }
     }
 
