@@ -79,6 +79,7 @@
   <modules>
     <module>service</module>
     <module>client</module>
+    <module>winrm4j-powershell</module>
     <module>winrm4j</module>
   </modules>
 
