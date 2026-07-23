@@ -24,6 +24,30 @@ public class BridgeJsonCodecTest {
     private static final String SESSION_TOKEN = "vE1VmBGjoq0acK_B_QWL8pJ-";
 
     @Test
+    public void decodesAReadyHandshakeOnlyForTheExpectedSessionAndProtocol() {
+        String json = "{\"type\":\"ready\",\"requestId\":\"00000000-0000-0000-0000-000000000000\","
+                + "\"sessionToken\":\"" + SESSION_TOKEN + "\",\"protocolVersion\":\"PWSHBRIDGE/1\","
+                + "\"powerShellVersion\":\"7.6.4\"}";
+
+        BridgeReady ready = new BridgeJsonCodec().decodeReady(
+                new BridgeFrame(SESSION_TOKEN, new UUID(0, 0), json.getBytes(UTF_8)));
+
+        assertEquals(ready.sessionToken(), SESSION_TOKEN);
+        assertEquals(ready.powerShellVersion(), "7.6.4");
+    }
+
+    @Test
+    public void rejectsAnInvalidReadyHandshake() {
+        UUID requestId = UUID.randomUUID();
+        String json = "{\"type\":\"ready\",\"requestId\":\"" + requestId + "\",\"sessionToken\":\""
+                + SESSION_TOKEN + "\",\"protocolVersion\":\"PWSHBRIDGE/9\",\"powerShellVersion\":\"7\"}";
+
+        assertTrue(expectThrows(PowerShellProtocolException.class,
+                () -> new BridgeJsonCodec().decodeReady(new BridgeFrame(SESSION_TOKEN, requestId, json.getBytes(UTF_8))))
+                .getMessage().contains("zero request ID"));
+    }
+
+    @Test
     public void encodesRequestWithUnicodeAndCapturePolicy() {
         UUID requestId = UUID.randomUUID();
         PowerShellRequest request = new PowerShellRequest(requestId, "Set-Location 'C:\\Δ'\n$env:MODE = 'test'",

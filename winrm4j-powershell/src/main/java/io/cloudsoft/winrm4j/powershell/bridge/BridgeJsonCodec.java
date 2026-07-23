@@ -24,6 +24,32 @@ import io.cloudsoft.winrm4j.powershell.SessionHealth;
  */
 public final class BridgeJsonCodec {
 
+    /**
+     * Decodes and validates the one-time bridge readiness handshake.
+     */
+    public BridgeReady decodeReady(BridgeFrame frame) {
+        BridgeFrame source = Objects.requireNonNull(frame, "frame");
+        if (!new UUID(0, 0).equals(source.requestId())) {
+            throw new PowerShellProtocolException("bridge ready frame must use the zero request ID");
+        }
+        Map<String, Object> payload = object(Json.parse(new String(source.payload(), UTF_8)), "payload");
+        if (!"ready".equals(requiredString(payload, "type"))) {
+            throw new PowerShellProtocolException("unexpected bridge handshake type");
+        }
+        UUID requestId = uuid(requiredString(payload, "requestId"));
+        if (!source.requestId().equals(requestId)) {
+            throw new PowerShellProtocolException("bridge payload request ID does not match frame header");
+        }
+        String sessionToken = requiredString(payload, "sessionToken");
+        if (!source.sessionToken().equals(sessionToken)) {
+            throw new PowerShellProtocolException("bridge ready session token does not match frame header");
+        }
+        if (!BridgeProtocol.VERSION.equals(requiredString(payload, "protocolVersion"))) {
+            throw new PowerShellProtocolException("unsupported bridge protocol version");
+        }
+        return new BridgeReady(sessionToken, requiredString(payload, "powerShellVersion"));
+    }
+
     public BridgeFrame encodeRequest(String sessionToken, PowerShellRequest request) {
         PowerShellRequest source = Objects.requireNonNull(request, "request");
         Map<String, Object> payload = new LinkedHashMap<>();
