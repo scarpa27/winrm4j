@@ -318,10 +318,18 @@ try {
         try {
             $requestJson = $script:Utf8.GetString($frame.Payload)
             $request = $requestJson | ConvertFrom-Json
-            $response = Invoke-BridgeRequest $request $runspace
+            if ($request.type -eq 'close') {
+                $response = [ordered]@{ type = 'closed' }
+                $closeRequested = $true
+            }
+            else {
+                $response = Invoke-BridgeRequest $request $runspace
+                $closeRequested = $false
+            }
             $responseJson = ConvertTo-BridgeMessageJson $frame.RequestId $response
         }
         catch {
+            $closeRequested = $false
             $responseJson = ConvertTo-BridgeMessageJson $frame.RequestId ([ordered]@{
                 type = 'protocol-error'
                 message = $_.Exception.Message
@@ -329,6 +337,9 @@ try {
         }
         Save-CompletedBridgeResponse $frame.RequestId $responseJson
         Write-BridgeFrame $frame.RequestId $responseJson
+        if ($closeRequested) {
+            break
+        }
     }
 }
 finally {

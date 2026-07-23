@@ -34,6 +34,7 @@ public class PersistentPowerShellSessionTest {
     public void executesOneFramedRequestInTheReadyBridgeCommand() {
         UUID requestId = UUID.randomUUID();
         FakeCommand command = new FakeCommand(chunks(readyFrame(), 11));
+        command.acknowledgeClose = true;
         command.receives.addAll(chunks(resultFrame(requestId), 17));
         FakeShell shell = new FakeShell(command);
 
@@ -52,7 +53,11 @@ public class PersistentPowerShellSessionTest {
         assertEquals(requestFrame.requestId(), requestId);
 
         session.close();
-        assertTrue(command.sent.get(1).endOfStream());
+        BridgeFrame closeFrame = new FrameParser(TOKEN).accept(command.sent.get(1).data()).get(0);
+        assertFalse(command.sent.get(1).endOfStream());
+        assertTrue(new String(closeFrame.payload(), UTF_8).contains("\"type\":\"close\""));
+        assertTrue(command.sent.get(2).endOfStream());
+        assertEquals(session.state(), PowerShellSessionState.CLOSED);
         assertTrue(command.closed);
         assertTrue(shell.closed);
     }
@@ -114,6 +119,11 @@ public class PersistentPowerShellSessionTest {
         return new BridgeFrame(TOKEN, requestId, json.getBytes(UTF_8));
     }
 
+    private static BridgeFrame closedFrame(UUID requestId) {
+        String json = "{\"type\":\"closed\",\"requestId\":\"" + requestId + "\"}";
+        return new BridgeFrame(TOKEN, requestId, json.getBytes(UTF_8));
+    }
+
     private static List<ReceiveChunk> chunks(BridgeFrame frame, int firstChunkSize) {
         byte[] encoded = new FrameCodec().encode(frame);
         int split = Math.min(firstChunkSize, encoded.length);
@@ -153,6 +163,7 @@ public class PersistentPowerShellSessionTest {
     private static final class FakeCommand implements WinRmCommand {
         private final Deque<ReceiveChunk> receives = new ArrayDeque<>();
         private final List<Sent> sent = new ArrayList<>();
+        private boolean acknowledgeClose;
         private boolean closed;
 
         private FakeCommand(List<ReceiveChunk> initialReceives) {
@@ -166,7 +177,12 @@ public class PersistentPowerShellSessionTest {
 
         @Override
         public void send(byte[] data, boolean endOfStream) {
-            sent.add(new Sent(Arrays.copyOf(data, data.length), endOfStream));
+            Sent item = new Sent(Arrays.copyOf(data, data.length), endOfStream);
+            sent.add(item);
+            if (acknowledgeClose && !endOfStream && new String(item.data(), UTF_8).contains("\"type\":\"close\"")) {
+                BridgeFrame closeRequest = new FrameParser(TOKEN).accept(item.data()).get(0);
+                receives.addAll(chunks(closedFrame(closeRequest.requestId()), 19));
+            }
         }
 
         @Override

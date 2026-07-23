@@ -37,6 +37,18 @@ public class BridgeJsonCodecTest {
     }
 
     @Test
+    public void encodesAndDecodesTheFinalCloseHandshake() {
+        UUID requestId = UUID.randomUUID();
+        BridgeJsonCodec codec = new BridgeJsonCodec();
+        BridgeFrame request = codec.encodeClose(SESSION_TOKEN, requestId);
+        Map<?, ?> requestPayload = (Map<?, ?>) Json.parse(new String(request.payload(), UTF_8));
+        String response = "{\"type\":\"closed\",\"requestId\":\"" + requestId + "\"}";
+
+        assertEquals(requestPayload.get("type"), "close");
+        codec.decodeClosed(new BridgeFrame(SESSION_TOKEN, requestId, response.getBytes(UTF_8)));
+    }
+
+    @Test
     public void rejectsAnInvalidReadyHandshake() {
         UUID requestId = UUID.randomUUID();
         String json = "{\"type\":\"ready\",\"requestId\":\"" + requestId + "\",\"sessionToken\":\""
