@@ -21,34 +21,17 @@ self-hosted CI runner or a disposable Windows Server VM.
 
 ## Run the regression lane
 
-From the repository root, use PowerShell:
+From the repository root, use PowerShell. Pass every JDK to validate; the runner starts one
+loopback-only container, waits for a real WS-Man health check, runs the `Live` Maven profile for each
+JDK, preserves any Maven failure, and stops the container in `finally`.
 
 ```powershell
-docker build --isolation=hyperv -t winrm4j-live -f winrm4j-powershell/src/test/windows-container/Dockerfile winrm4j-powershell
-docker run --rm -d --name winrm4j-live -p 127.0.0.1::5985 winrm4j-live
-$healthDeadline = (Get-Date).AddMinutes(2)
-do {
-  $health = docker inspect --format '{{.State.Health.Status}}' winrm4j-live
-  if ($health -eq 'healthy') { break }
-  if ($health -eq 'unhealthy' -or (Get-Date) -ge $healthDeadline) {
-    docker logs winrm4j-live
-    throw "WinRM container did not become healthy (state: $health)"
-  }
-  Start-Sleep -Seconds 2
-} while ($true)
-$port = (docker port winrm4j-live 5985/tcp).Split(':')[-1]
-
-$taskJdk21 = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.11.10-hotspot'
-$env:JAVA_HOME = $taskJdk21
-$env:Path = "$(Join-Path $taskJdk21 'bin');$env:Path"
-mvn -pl winrm4j-powershell -am -PLive test `
-  -Dwinrm4j.live.endpoint="http://127.0.0.1:$port/wsman" `
-  -Dwinrm4j.live.username=winrm4j-test `
-  -Dwinrm4j.live.password='WinRm4j!Test123' `
-  -Dwinrm4j.live.scriptPath='C:\ProgramData\winrm4j\winrm4j-bridge-v1.ps1'
-
-docker stop winrm4j-live
+.\winrm4j-powershell\src\test\windows-container\Invoke-LiveWinRmTests.ps1 `
+  -JavaHome @(
+    'C:\Program Files\Eclipse Adoptium\jdk-21.0.11.10-hotspot',
+    'C:\Program Files\Eclipse Adoptium\jdk-25.0.3.9-hotspot'
+  )
 ```
 
-Repeat the Maven command with Java 25. The `Live` test runs state-persistence, error recovery,
-native-exit, and Unicode assertions once through `powershell.exe` and once through `pwsh.exe`.
+The `Live` test runs state-persistence, error recovery, request-deadline quarantine, native-exit, and
+Unicode assertions once through `powershell.exe` and once through `pwsh.exe`.
